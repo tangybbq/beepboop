@@ -24,13 +24,13 @@ const FAST_LOAD: f32 = 0.5;
 /// How long each tone sounds, in seconds. The rest of the beat is silent.
 const TONE_SECS: f32 = 0.080;
 
-/// Load, from 0 to 1, at or below which there is only silence. This is above
+/// Usual load, from 0 to 1, at or below which there is only silence. This is above
 /// zero because a desktop with nothing much to do still uses some CPU.
-const QUIET_LOAD: f32 = 0.12;
+pub const QUIET_LOAD: f32 = 0.12;
 
-/// Load, from 0 to 1, at which `REST_CHANCE` applies. At or above this, two
-/// beats in a row are never silent.
-const NORMAL_LOAD: f32 = 0.20;
+/// How far above the quiet load is normal load, where `REST_CHANCE` applies. At
+/// or above normal, two beats in a row are never silent.
+const NORMAL_ABOVE_QUIET: f32 = 0.08;
 
 /// Chance that a beat is silent at normal load and at full load.
 const REST_CHANCE: f32 = 0.125;
@@ -42,14 +42,19 @@ const FADE_SECS: f32 = 0.004;
 /// Strength of the fundamental and each overtone, which add a slight buzz.
 const HARMONICS: [f32; 4] = [1.0, 0.25, 0.10, 0.05];
 
-/// Output level, out of 1.0.
-const LEVEL: f32 = 0.2;
+/// Output level at full volume, out of 1.0.
+const LEVEL: f32 = 0.4;
 
 pub struct Synth {
     rng: fastrand::Rng,
     sample_rate: f32,
     /// How busy to sound, from 0 to 1.
     load: f32,
+    /// Load at or below which there is only silence.
+    quiet_load: f32,
+    /// Volume from 0 to 1, and the output level it gives the current beat.
+    volume: f32,
+    level: f32,
     /// Whether the current beat is silent.
     rest: bool,
     /// Starting pitch of the current tone, in Hz.
@@ -71,7 +76,10 @@ impl Synth {
         Synth {
             rng,
             sample_rate,
-            load: NORMAL_LOAD,
+            load: 0.0,
+            quiet_load: QUIET_LOAD,
+            volume: 1.0,
+            level: 0.0,
             rest: false,
             hz: 0.0,
             phase: 0.0,
@@ -86,9 +94,23 @@ impl Synth {
         self.load = load.clamp(0.0, 1.0);
     }
 
+    /// Set the load at or below which there is silence. Takes effect on the
+    /// next beat.
+    pub fn set_quiet_load(&mut self, load: f32) {
+        self.quiet_load = load.clamp(0.0, 1.0);
+    }
+
+    /// Set the volume, from 0 to 1. Takes effect on the next beat, since a
+    /// change in the middle of a tone would click.
+    pub fn set_volume(&mut self, volume: f32) {
+        self.volume = volume.clamp(0.0, 1.0);
+    }
+
     fn next_beat(&mut self) {
-        let may_rest = !self.rest || self.load < NORMAL_LOAD;
-        self.rest = may_rest && self.rng.f32() < rest_chance(self.load);
+        let above_quiet = self.load - self.quiet_load;
+        let may_rest = !self.rest || above_quiet < NORMAL_ABOVE_QUIET;
+        self.rest = may_rest && self.rng.f32() < rest_chance(self.load, self.quiet_load);
+        self.level = LEVEL * self.volume;
         self.beat_len = (beat_secs(self.load) * self.sample_rate) as u32;
 
         // Pitch is heard logarithmically, so choose evenly in octaves.
@@ -119,16 +141,17 @@ impl Synth {
         let progress = pos as f32 / self.tone_len as f32;
         let hz = self.hz * (1.0 + (SLIDE - 1.0) * progress);
         self.phase = (self.phase + hz / self.sample_rate).fract();
-        wave * fade * LEVEL
+        wave * fade * self.level
     }
 }
 
-fn rest_chance(load: f32) -> f32 {
-    if load < NORMAL_LOAD {
-        let above = (load - QUIET_LOAD).max(0.0) / (NORMAL_LOAD - QUIET_LOAD);
+fn rest_chance(load: f32, quiet_load: f32) -> f32 {
+    let normal_load = quiet_load + NORMAL_ABOVE_QUIET;
+    if load < normal_load {
+        let above = (load - quiet_load).max(0.0) / NORMAL_ABOVE_QUIET;
         lerp(1.0, REST_CHANCE, above)
     } else {
-        let above = (load - NORMAL_LOAD) / (1.0 - NORMAL_LOAD);
+        let above = (load - normal_load) / (1.0 - normal_load);
         lerp(REST_CHANCE, BUSY_REST_CHANCE, above)
     }
 }
@@ -150,6 +173,7 @@ mod tests {
 
     fn synth() -> Synth {
         let mut synth = Synth::new(RATE, fastrand::Rng::with_seed(1));
+        synth.set_load(QUIET_LOAD + NORMAL_ABOVE_QUIET + 0.001);
         synth.next_beat();
         synth
     }
@@ -246,5 +270,28 @@ mod tests {
             synth.set_load(load);
             assert!((0..RATE * 10).all(|_| synth.next_sample() == 0.0));
         }
+    }
+
+    #[test]
+    fn volume_scales_the_sound_and_zero_mutes_it() {
+        let peak = |volume: f32| {
+            let mut synth = Synth::new(RATE, fastrand::Rng::with_seed(1));
+            synth.set_load(1.0);
+            synth.set_volume(volume);
+            (0..RATE).fold(0.0f32, |peak, _| peak.max(synth.next_sample().abs()))
+        };
+        assert_eq!(peak(0.0), 0.0);
+        assert!((peak(1.0) / peak(0.5) - 2.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn quiet_load_can_be_moved() {
+        let sounds = |quiet: f32| {
+            let mut synth = Synth::new(RATE, fastrand::Rng::with_seed(1));
+            synth.set_load(0.3);
+            synth.set_quiet_load(quiet);
+            (0..RATE * 5).any(|_| synth.next_sample() != 0.0)
+        };
+        assert!(sounds(0.0) && sounds(0.2) && !sounds(0.3) && !sounds(0.5));
     }
 }
