@@ -1,0 +1,65 @@
+# Beep Boop
+
+Beep Boop makes your computer sound like a computer from a 1960s movie. It plays
+short tones at random pitches, driven by how busy the CPU is: silent when the
+machine is quiet, then more beeps as the load rises, and faster ones when it is
+working hard.
+
+![The Beep Boop window, with a row of amber lamps showing the CPU load](docs/window.png)
+
+It runs on macOS. The libraries it uses also support Windows, but it has not
+been built or tested there yet.
+
+## Running it
+
+You need a recent stable [Rust](https://rustup.rs/).
+
+```sh
+cargo run --release
+```
+
+To build a Mac app that you can open from Finder:
+
+```sh
+mac/bundle.sh
+cp -R "target/Beep Boop.app" /Applications/
+```
+
+The app is signed only for the machine that builds it.
+
+## The window
+
+The lamps show the CPU load across all cores, and the tick below them marks
+where the sound begins. An idle desktop still uses some CPU, so if yours beeps
+when nothing is happening, raise **Silent at or below** to just above the load
+it shows at rest. The settings are remembered.
+
+## Command line
+
+```
+beepboop [SECONDS] [--terminal] [--load PERCENT]
+```
+
+- `SECONDS` plays for that long, without the window.
+- `--terminal` plays without the window until Ctrl-C.
+- `--load PERCENT` sounds as if the CPU were that busy, from 0 to 100, instead
+  of measuring it.
+
+With cargo, put these after `--`, as in `cargo run --release -- 10 --load 80`.
+
+## License
+
+Licensed under either of
+
+- Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE) or
+  <http://www.apache.org/licenses/LICENSE-2.0>)
+- MIT license ([LICENSE-MIT](LICENSE-MIT) or
+  <http://opensource.org/licenses/MIT>)
+
+at your option.
+
+### Contribution
+
+Unless you explicitly state otherwise, any contribution intentionally submitted
+for inclusion in the work by you, as defined in the Apache-2.0 license, shall be
+dual licensed as above, without any additional terms or conditions.

@@ -2,6 +2,9 @@
 name = "beepboop"
 version = "0.1.0"
 edition = "2024"
+description = "1960s-style computer sounds that follow the CPU load"
+license = "MIT OR Apache-2.0"
+readme = "README.md"
 
 [dependencies]
 cpal = "0.18"
