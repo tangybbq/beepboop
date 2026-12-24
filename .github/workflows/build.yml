@@ -60,6 +60,34 @@ jobs:
             exit 1
           fi
 
+      # These machines have no graphics card, so this also covers drawing in
+      # software, as happens in many virtual machines.
+      - name: Open the Windows window
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $app = Start-Process target/release/beepboop.exe -ArgumentList '--load', '62' -PassThru -RedirectStandardError stderr.txt
+          Start-Sleep -Seconds 15
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $size = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds.Size
+          $picture = New-Object System.Drawing.Bitmap $size.Width, $size.Height
+          [System.Drawing.Graphics]::FromImage($picture).CopyFromScreen(0, 0, 0, 0, $size)
+          $picture.Save("$PWD/window.png")
+          Get-Content stderr.txt
+          $app.Refresh()
+          if ($app.HasExited) { throw "beepboop.exe stopped with code $($app.ExitCode)" }
+          $title = $app.MainWindowTitle
+          Stop-Process -Id $app.Id
+          if ($title -ne 'Beep Boop') { throw "No window: the title is '$title'" }
+
+      - name: Upload picture of the window
+        if: always() && runner.os == 'Windows'
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-window
+          path: window.png
+          if-no-files-found: ignore
+
       - name: Collect library licenses
         if: runner.os == 'Windows'
         run: python tools/licenses.py x86_64-pc-windows-msvc > target/release/THIRD-PARTY-LICENSES.txt

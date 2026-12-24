@@ -86,6 +86,8 @@ pub fn run(controls: Arc<Controls>, simulated: bool) -> eframe::Result {
             .with_resizable(false)
             // An empty icon keeps the app's own, in place of egui's logo.
             .with_icon(egui::IconData::default()),
+        #[cfg(windows)]
+        wgpu_options: low_power(),
         #[cfg(target_os = "macos")]
         event_loop_builder: Some(Box::new(|builder| {
             use winit::platform::macos::{ActivationPolicy, EventLoopBuilderExtMacOS};
@@ -112,6 +114,17 @@ pub fn run(controls: Arc<Controls>, simulated: bool) -> eframe::Result {
             }))
         }),
     )
+}
+
+/// Draw with the graphics chip that uses the least power, where there is a
+/// choice. This window needs very little.
+#[cfg(windows)]
+fn low_power() -> eframe::egui_wgpu::WgpuConfiguration {
+    let mut options = eframe::egui_wgpu::WgpuConfiguration::default();
+    if let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut options.wgpu_setup {
+        setup.power_preference = wgpu::PowerPreference::LowPower;
+    }
+    options
 }
 
 /// Whether this was opened as a Mac app, rather than run from a terminal.

@@ -9,12 +9,20 @@ readme = "README.md"
 
 [dependencies]
 cpal = "0.18"
-eframe = { version = "0.38.1", default-features = false, features = ["glow", "default_fonts", "persistence"] }
+eframe = { version = "0.38.1", default-features = false, features = ["default_fonts", "persistence"] }
 fastrand = "2"
 sysinfo = { version = "0.40.5", default-features = false, features = ["system"] }
+
+# Draw with OpenGL, except on Windows.
+[target.'cfg(not(windows))'.dependencies]
+eframe = { version = "0.38.1", default-features = false, features = ["glow"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 winit = { version = "0.30", default-features = false }
 
+# Draw with Direct3D on Windows, which can do it in software. OpenGL there needs
+# a graphics driver that many virtual machines do not have.
 [target.'cfg(windows)'.dependencies]
+eframe = { version = "0.38.1", default-features = false, features = ["wgpu_no_default_features"] }
+wgpu = { version = "30", default-features = false, features = ["std", "dx12", "wgsl"] }
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Console", "Win32_UI_WindowsAndMessaging"] }
