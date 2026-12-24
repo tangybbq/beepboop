@@ -86,6 +86,13 @@ pub fn run(controls: Arc<Controls>, simulated: bool) -> eframe::Result {
             .with_resizable(false)
             // An empty icon keeps the app's own, in place of egui's logo.
             .with_icon(egui::IconData::default()),
+        #[cfg(target_os = "macos")]
+        event_loop_builder: Some(Box::new(|builder| {
+            use winit::platform::macos::{ActivationPolicy, EventLoopBuilderExtMacOS};
+            if !in_app_bundle() {
+                builder.with_activation_policy(ActivationPolicy::Accessory);
+            }
+        })),
         ..Default::default()
     };
     eframe::run_native(
@@ -105,6 +112,23 @@ pub fn run(controls: Arc<Controls>, simulated: bool) -> eframe::Result {
             }))
         }),
     )
+}
+
+/// Whether this was opened as a Mac app, rather than run from a terminal.
+///
+/// macOS counts a program run from a terminal as part of the terminal. If it
+/// has a Dock icon, that stays after the program ends, for as long as anything
+/// else from the terminal is running, and quitting it kills all of that. So
+/// only the app, which macOS keeps separate, may have a Dock icon.
+#[cfg(target_os = "macos")]
+fn in_app_bundle() -> bool {
+    std::env::current_exe().is_ok_and(|path| is_in_app_bundle(&path))
+}
+
+#[cfg(target_os = "macos")]
+fn is_in_app_bundle(path: &std::path::Path) -> bool {
+    path.parent()
+        .is_some_and(|dir| dir.ends_with("Contents/MacOS"))
 }
 
 impl eframe::App for Window {
@@ -237,6 +261,17 @@ mod tests {
             memory.set_string(key, value.to_owned());
         }
         assert_eq!(Settings::load(&memory), Settings::default());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn app_bundles_are_recognized() {
+        let bundled = |path: &str| is_in_app_bundle(path.as_ref());
+        assert!(bundled(
+            "/Applications/Beep Boop.app/Contents/MacOS/beepboop"
+        ));
+        assert!(!bundled("/src/beepboop/target/release/beepboop"));
+        assert!(!bundled("beepboop"));
     }
 
     #[test]

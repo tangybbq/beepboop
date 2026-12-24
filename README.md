@@ -19,15 +19,10 @@ it. There is nothing to install.
 The program is not signed, so Windows may say that it protected your PC. To run
 it anyway, choose **More info**, then **Run anyway**.
 
-## Building it
+## macOS
 
-You need a recent stable [Rust](https://rustup.rs/).
-
-```sh
-cargo run --release
-```
-
-To build a Mac app that you can open from Finder:
+You need a recent stable [Rust](https://rustup.rs/). Build the app, and open it
+like any other:
 
 ```sh
 mac/bundle.sh
@@ -35,6 +30,20 @@ cp -R "target/Beep Boop.app" /Applications/
 ```
 
 The app is signed only for the machine that builds it.
+
+If your sound output also has inputs, as a combined device might, macOS may ask
+to let Beep Boop use the microphone. It never records anything, so you can
+refuse.
+
+## Running from source
+
+```sh
+cargo run --release
+```
+
+On a Mac, the window has no Dock icon when run this way. macOS treats it as part
+of the terminal, and quitting such an icon can kill everything else running
+there.
 
 ## The window
 

@@ -110,6 +110,7 @@ dependencies = [
  "fastrand",
  "sysinfo",
  "windows-sys 0.61.2",
+ "winit",
 ]
 
 [[package]]
