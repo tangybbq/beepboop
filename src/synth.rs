@@ -16,7 +16,7 @@ const SLIDE: f32 = 1.03;
 const BEAT_SECS: f32 = 0.120;
 
 /// How long each tone sounds, in seconds. The rest of the beat is silent.
-const TONE_SECS: f32 = 0.100;
+const TONE_SECS: f32 = 0.080;
 
 /// Chance that a beat is silent, unless the one before it was.
 const REST_CHANCE: f32 = 0.125;
