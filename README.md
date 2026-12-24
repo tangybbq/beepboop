@@ -7,10 +7,19 @@ working hard.
 
 ![The Beep Boop window, with a row of amber lamps showing the CPU load](docs/window.png)
 
-It runs on macOS. The libraries it uses also support Windows, but it has not
-been built or tested there yet.
+It runs on macOS and Windows. The Windows version is new and has had little
+testing.
 
-## Running it
+## Windows
+
+Download `beepboop.exe` from the
+[latest release](https://github.com/tangybbq/beepboop/releases/latest) and run
+it. There is nothing to install.
+
+The program is not signed, so Windows may say that it protected your PC. To run
+it anyway, choose **More info**, then **Run anyway**.
+
+## Building it
 
 You need a recent stable [Rust](https://rustup.rs/).
 
@@ -41,7 +50,8 @@ beepboop [SECONDS] [--terminal] [--load PERCENT]
 ```
 
 - `SECONDS` plays for that long, without the window.
-- `--terminal` plays without the window until Ctrl-C.
+- `--terminal` plays without the window until Ctrl-C. On Windows this opens a
+  console of its own.
 - `--load PERCENT` sounds as if the CPU were that busy, from 0 to 100, instead
   of measuring it.
 

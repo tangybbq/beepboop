@@ -1,6 +1,11 @@
 //! Beep Boop: 1960s-style computer sounds that follow the CPU load.
 
+// On Windows, do not open a console alongside the window.
+#![windows_subsystem = "windows"]
+
 mod audio;
+#[cfg(windows)]
+mod console;
 mod load;
 mod synth;
 mod ui;
@@ -46,6 +51,21 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Option<Options> {
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
+    #[cfg(windows)]
+    let has_console = console::attach();
+
+    let result = run();
+
+    #[cfg(windows)]
+    if let Err(err) = &result
+        && !has_console
+    {
+        console::show_error(&format!("Beep Boop could not start.\n\n{err}"));
+    }
+    result
+}
+
+fn run() -> Result<(), Box<dyn Error>> {
     let Some(options) = parse_args(std::env::args().skip(1)) else {
         eprintln!("{USAGE}");
         std::process::exit(2);
@@ -60,6 +80,12 @@ fn main() -> Result<(), Box<dyn Error>> {
     if options.duration.is_none() && !options.terminal {
         ui::run(controls, options.fixed_load.is_some())?;
         return Ok(());
+    }
+
+    #[cfg(windows)]
+    if options.terminal && options.duration.is_none() {
+        console::open();
+        println!("Playing. Press Ctrl-C or close this window to stop.");
     }
 
     let _stream = audio::play(controls)?;
