@@ -84,8 +84,7 @@ pub fn run(controls: Arc<Controls>, simulated: bool) -> eframe::Result {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([380.0, 190.0])
             .with_resizable(false)
-            // An empty icon keeps the app's own, in place of egui's logo.
-            .with_icon(egui::IconData::default()),
+            .with_icon(icon()),
         #[cfg(windows)]
         wgpu_options: low_power(),
         #[cfg(target_os = "macos")]
@@ -114,6 +113,19 @@ pub fn run(controls: Arc<Controls>, simulated: bool) -> eframe::Result {
             }))
         }),
     )
+}
+
+/// The icon for the window and the taskbar.
+#[cfg(windows)]
+fn icon() -> egui::IconData {
+    eframe::icon_data::from_png_bytes(include_bytes!("../windows/icon.png"))
+        .expect("the icon should be a good PNG")
+}
+
+/// An empty icon, which keeps the Mac app's own in place of egui's logo.
+#[cfg(not(windows))]
+fn icon() -> egui::IconData {
+    egui::IconData::default()
 }
 
 /// Draw with the graphics chip that uses the least power, where there is a

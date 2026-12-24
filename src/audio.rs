@@ -46,6 +46,12 @@ impl Controls {
     }
 }
 
+/// Sets how much sound to have ready on Windows: a tenth of a second. The usual
+/// amount is far less, and runs out when the machine is very busy, which is
+/// just when there is most to play. Nobody will notice the delay.
+#[cfg(windows)]
+const BUFFERS_PER_SEC: u32 = 10;
+
 /// Start playing. The sound stops when the returned stream is dropped.
 pub fn play(controls: Arc<Controls>) -> Result<Stream, Box<dyn Error>> {
     let device = cpal::default_host()
@@ -53,7 +59,12 @@ pub fn play(controls: Arc<Controls>) -> Result<Stream, Box<dyn Error>> {
         .ok_or("no audio output device")?;
     let supported = device.default_output_config()?;
     let format = supported.sample_format();
-    let config = supported.into();
+    #[cfg_attr(not(windows), expect(unused_mut))]
+    let mut config: StreamConfig = supported.into();
+    #[cfg(windows)]
+    {
+        config.buffer_size = cpal::BufferSize::Fixed(config.sample_rate / BUFFERS_PER_SEC);
+    }
 
     let stream = match format {
         SampleFormat::F32 => open::<f32>(&device, config, controls),

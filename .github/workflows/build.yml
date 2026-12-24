@@ -67,7 +67,12 @@ jobs:
         shell: pwsh
         run: |
           $app = Start-Process target/release/beepboop.exe -ArgumentList '--load', '62' -PassThru -RedirectStandardError stderr.txt
-          Start-Sleep -Seconds 15
+          Start-Sleep -Seconds 5
+          $app.Refresh()
+          $before = $app.TotalProcessorTime.TotalSeconds
+          Start-Sleep -Seconds 20
+          $app.Refresh()
+          $used = $app.TotalProcessorTime.TotalSeconds - $before
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
           $size = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds.Size
           $picture = New-Object System.Drawing.Bitmap $size.Width, $size.Height
@@ -76,6 +81,8 @@ jobs:
           Get-Content stderr.txt
           $app.Refresh()
           if ($app.HasExited) { throw "beepboop.exe stopped with code $($app.ExitCode)" }
+          $percent = [math]::Round(100 * $used / 20, 1)
+          Write-Output "::notice::The window used $percent% of one core, of $env:NUMBER_OF_PROCESSORS, drawing in software."
           $title = $app.MainWindowTitle
           Stop-Process -Id $app.Id
           if ($title -ne 'Beep Boop') { throw "No window: the title is '$title'" }
