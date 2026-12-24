@@ -51,6 +51,14 @@ jobs:
         if: runner.os == 'Windows'
         run: cargo build --locked --release
 
+      - name: Check that the Windows program stands alone
+        if: runner.os == 'Windows'
+        run: |
+          if grep -aiqE 'vcruntime[0-9_]*\.dll|msvcp[0-9_]*\.dll|api-ms-win-crt' target/release/beepboop.exe; then
+            echo "beepboop.exe needs the Visual C++ runtime to be installed" >&2
+            exit 1
+          fi
+
       - name: Upload Windows program
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v7
