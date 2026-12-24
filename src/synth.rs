@@ -1,7 +1,7 @@
 //! The sound itself: an endless run of short tones at random pitches.
 //!
-//! This knows nothing about audio devices, so it can be tested directly and
-//! later driven by something other than plain chance, such as CPU load.
+//! This knows nothing about audio devices or where the load comes from, so it
+//! can be tested directly.
 
 use std::f32::consts::TAU;
 use std::ops::RangeInclusive;
@@ -15,11 +15,23 @@ const SLIDE: f32 = 1.03;
 /// Time from the start of one tone to the start of the next, in seconds.
 const BEAT_SECS: f32 = 0.120;
 
+/// The shortest beat, reached at full load.
+const FAST_BEAT_SECS: f32 = 0.095;
+
+/// Load, from 0 to 1, above which the beat starts to speed up.
+const FAST_LOAD: f32 = 0.5;
+
 /// How long each tone sounds, in seconds. The rest of the beat is silent.
 const TONE_SECS: f32 = 0.080;
 
-/// Chance that a beat is silent, unless the one before it was.
+/// Load, from 0 to 1, at which `REST_CHANCE` applies. At or above this, two
+/// beats in a row are never silent.
+const NORMAL_LOAD: f32 = 0.20;
+
+/// Chance that a beat is silent with no load, normal load and full load.
+const IDLE_REST_CHANCE: f32 = 0.6;
 const REST_CHANCE: f32 = 0.125;
+const BUSY_REST_CHANCE: f32 = 0.02;
 
 /// Fade at each end of a tone, in seconds. Without it, tones click.
 const FADE_SECS: f32 = 0.004;
@@ -33,6 +45,8 @@ const LEVEL: f32 = 0.2;
 pub struct Synth {
     rng: fastrand::Rng,
     sample_rate: f32,
+    /// How busy to sound, from 0 to 1.
+    load: f32,
     /// Whether the current beat is silent.
     rest: bool,
     /// Starting pitch of the current tone, in Hz.
@@ -53,19 +67,27 @@ impl Synth {
         let mut synth = Synth {
             rng,
             sample_rate,
+            load: NORMAL_LOAD,
             rest: false,
             hz: 0.0,
             phase: 0.0,
             pos: 0,
-            beat_len: (BEAT_SECS * sample_rate) as u32,
+            beat_len: 0,
             tone_len: (TONE_SECS * sample_rate) as u32,
         };
         synth.next_beat();
         synth
     }
 
+    /// Set how busy to sound, from 0 to 1. Takes effect on the next beat.
+    pub fn set_load(&mut self, load: f32) {
+        self.load = load.clamp(0.0, 1.0);
+    }
+
     fn next_beat(&mut self) {
-        self.rest = !self.rest && self.rng.f32() < REST_CHANCE;
+        let may_rest = !self.rest || self.load < NORMAL_LOAD;
+        self.rest = may_rest && self.rng.f32() < rest_chance(self.load);
+        self.beat_len = (beat_secs(self.load) * self.sample_rate) as u32;
 
         // Pitch is heard logarithmically, so choose evenly in octaves.
         let (low, high) = (PITCH_HZ.start(), PITCH_HZ.end());
@@ -97,6 +119,24 @@ impl Synth {
         self.phase = (self.phase + hz / self.sample_rate).fract();
         wave * fade * LEVEL
     }
+}
+
+fn rest_chance(load: f32) -> f32 {
+    if load < NORMAL_LOAD {
+        lerp(IDLE_REST_CHANCE, REST_CHANCE, load / NORMAL_LOAD)
+    } else {
+        let above = (load - NORMAL_LOAD) / (1.0 - NORMAL_LOAD);
+        lerp(REST_CHANCE, BUSY_REST_CHANCE, above)
+    }
+}
+
+fn beat_secs(load: f32) -> f32 {
+    let above = (load - FAST_LOAD).max(0.0) / (1.0 - FAST_LOAD);
+    lerp(BEAT_SECS, FAST_BEAT_SECS, above)
+}
+
+fn lerp(from: f32, to: f32, amount: f32) -> f32 {
+    from + (to - from) * amount
 }
 
 #[cfg(test)]
@@ -169,5 +209,28 @@ mod tests {
             assert!(sample.abs() < 1.0);
             last = sample;
         }
+    }
+
+    #[test]
+    fn load_adds_beeps_and_speed_but_never_shortens_tones() {
+        // Count tones in a minute, and check that each one is full length.
+        let tones_at = |load: f32| {
+            let mut synth = synth();
+            synth.set_load(load);
+            synth.next_beat();
+            let (mut samples, mut tones) = (0, 0);
+            while samples < RATE * 60 {
+                assert!(synth.beat_len > synth.tone_len);
+                assert_eq!(synth.tone_len, (TONE_SECS * RATE as f32) as u32);
+                samples += synth.beat_len;
+                tones += u32::from(!synth.rest);
+                synth.next_beat();
+            }
+            tones
+        };
+        let counts = [0.0, 0.2, 0.5, 1.0].map(tones_at);
+        assert!(counts.is_sorted_by(|a, b| a < b), "{counts:?}");
+        assert!((160..=240).contains(&counts[0]), "{counts:?}");
+        assert!((590..=632).contains(&counts[3]), "{counts:?}");
     }
 }

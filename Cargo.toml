@@ -6,3 +6,4 @@ edition = "2024"
 [dependencies]
 cpal = "0.18"
 fastrand = "2"
+sysinfo = { version = "0.40.5", default-features = false, features = ["system"] }
