@@ -2,22 +2,80 @@
 
 use std::sync::Arc;
 
+use cpal::Stream;
+use eframe::Storage;
 use eframe::egui::{self, Color32, Rect, Sense, Stroke, pos2, vec2};
 
-use crate::audio::Controls;
+use crate::audio::{self, Controls};
 use crate::load::LoadMeter;
+use crate::synth::QUIET_LOAD;
 
 const LAMPS: u8 = 20;
 const LIT: Color32 = Color32::from_rgb(255, 176, 32);
 const UNLIT: Color32 = Color32::from_rgb(62, 46, 22);
 
-struct Window {
-    controls: Arc<Controls>,
-    /// Whether the load is made up, by `--load`.
-    simulated: bool,
+/// The highest load that the sound can be set to start above.
+const MAX_QUIET_LOAD: f32 = 0.5;
+
+/// What the window can change, which is remembered from one run to the next.
+#[derive(Debug, Clone, PartialEq)]
+struct Settings {
     sound: bool,
     volume: f32,
     quiet_load: f32,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            sound: true,
+            volume: Controls::DEFAULT_VOLUME,
+            quiet_load: QUIET_LOAD,
+        }
+    }
+}
+
+impl Settings {
+    /// Load the settings, using the default for any that are missing or bad.
+    fn load(storage: &dyn Storage) -> Self {
+        let number = |key, default, max| {
+            storage
+                .get_string(key)
+                .and_then(|text| text.parse().ok())
+                .filter(|value| (0.0..=max).contains(value))
+                .unwrap_or(default)
+        };
+        let default = Settings::default();
+        Settings {
+            sound: storage
+                .get_string("sound")
+                .and_then(|text| text.parse().ok())
+                .unwrap_or(default.sound),
+            volume: number("volume", default.volume, 1.0),
+            quiet_load: number("quiet_load", default.quiet_load, MAX_QUIET_LOAD),
+        }
+    }
+
+    fn save(&self, storage: &mut dyn Storage) {
+        storage.set_string("sound", self.sound.to_string());
+        storage.set_string("volume", self.volume.to_string());
+        storage.set_string("quiet_load", self.quiet_load.to_string());
+    }
+
+    fn apply(&self, controls: &Controls) {
+        let volume = if self.sound { self.volume } else { 0.0 };
+        controls.volume.set(volume);
+        controls.quiet_load.set(self.quiet_load);
+    }
+}
+
+struct Window {
+    controls: Arc<Controls>,
+    settings: Settings,
+    /// Whether the load is made up, by `--load`.
+    simulated: bool,
+    /// The playing sound, or why there is none.
+    audio: Result<Stream, String>,
 }
 
 /// Show the window, and return once it is closed.
@@ -25,7 +83,9 @@ pub fn run(controls: Arc<Controls>, simulated: bool) -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([380.0, 190.0])
-            .with_resizable(false),
+            .with_resizable(false)
+            // An empty icon keeps the app's own, in place of egui's logo.
+            .with_icon(egui::IconData::default()),
         ..Default::default()
     };
     eframe::run_native(
@@ -33,12 +93,15 @@ pub fn run(controls: Arc<Controls>, simulated: bool) -> eframe::Result {
         options,
         Box::new(move |cc| {
             cc.egui_ctx.set_theme(egui::Theme::Dark);
+            let settings = cc.storage.map(Settings::load).unwrap_or_default();
+            // Apply these before playing, so that a muted start is silent.
+            settings.apply(&controls);
+            let audio = audio::play(controls.clone()).map_err(|err| err.to_string());
             Ok(Box::new(Window {
-                sound: true,
-                volume: controls.volume.get(),
-                quiet_load: controls.quiet_load.get(),
                 controls,
+                settings,
                 simulated,
+                audio,
             }))
         }),
     )
@@ -51,11 +114,16 @@ impl eframe::App for Window {
         // itself add to the load.
         ui.ctx().request_repaint_after(LoadMeter::INTERVAL);
     }
+
+    fn save(&mut self, storage: &mut dyn Storage) {
+        self.settings.save(storage);
+    }
 }
 
 impl Window {
     fn contents(&mut self, ui: &mut egui::Ui) {
         let load = self.controls.load.get();
+        let settings = &mut self.settings;
 
         ui.add_space(4.0);
         ui.horizontal(|ui| {
@@ -64,7 +132,7 @@ impl Window {
                 ui.weak("simulated");
             }
         });
-        lamps(ui, load, self.quiet_load);
+        lamps(ui, load, settings.quiet_load);
         ui.add_space(8.0);
 
         egui::Grid::new("controls")
@@ -72,21 +140,23 @@ impl Window {
             .spacing([12.0, 8.0])
             .show(ui, |ui| {
                 ui.label("Sound");
-                ui.checkbox(&mut self.sound, "On");
+                ui.checkbox(&mut settings.sound, "On");
                 ui.end_row();
 
                 ui.label("Volume");
-                ui.add_enabled(self.sound, percent_slider(&mut self.volume, 1.0));
+                ui.add_enabled(settings.sound, percent_slider(&mut settings.volume, 1.0));
                 ui.end_row();
 
                 ui.label("Silent at or below");
-                ui.add(percent_slider(&mut self.quiet_load, 0.5));
+                ui.add(percent_slider(&mut settings.quiet_load, MAX_QUIET_LOAD));
                 ui.end_row();
             });
 
-        let volume = if self.sound { self.volume } else { 0.0 };
-        self.controls.volume.set(volume);
-        self.controls.quiet_load.set(self.quiet_load);
+        if let Err(err) = &self.audio {
+            ui.colored_label(ui.visuals().error_fg_color, format!("No sound: {err}"));
+        }
+
+        settings.apply(&self.controls);
     }
 }
 
@@ -126,7 +196,48 @@ fn brightness(load: f32, lamp: u8) -> f32 {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+
     use super::*;
+
+    #[derive(Default)]
+    struct Memory(HashMap<String, String>);
+
+    impl Storage for Memory {
+        fn get_string(&self, key: &str) -> Option<String> {
+            self.0.get(key).cloned()
+        }
+        fn set_string(&mut self, key: &str, value: String) {
+            self.0.insert(key.to_owned(), value);
+        }
+        fn remove_string(&mut self, key: &str) {
+            self.0.remove(key);
+        }
+        fn flush(&mut self) {}
+    }
+
+    #[test]
+    fn settings_are_remembered() {
+        let mut memory = Memory::default();
+        assert_eq!(Settings::load(&memory), Settings::default());
+
+        let settings = Settings {
+            sound: false,
+            volume: 0.31,
+            quiet_load: 0.07,
+        };
+        settings.save(&mut memory);
+        assert_eq!(Settings::load(&memory), settings);
+    }
+
+    #[test]
+    fn bad_settings_fall_back_to_defaults() {
+        let mut memory = Memory::default();
+        for (key, value) in [("sound", "maybe"), ("volume", "NaN"), ("quiet_load", "9")] {
+            memory.set_string(key, value.to_owned());
+        }
+        assert_eq!(Settings::load(&memory), Settings::default());
+    }
 
     #[test]
     fn lamps_light_from_the_left() {

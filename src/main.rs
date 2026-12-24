@@ -56,16 +56,18 @@ fn main() -> Result<(), Box<dyn Error>> {
     if options.fixed_load.is_none() {
         load::follow(controls.clone())?;
     }
-    let _stream = audio::play(controls.clone())?;
 
-    if let Some(duration) = options.duration {
-        std::thread::sleep(duration);
-    } else if options.terminal {
-        loop {
-            std::thread::park();
-        }
-    } else {
+    if options.duration.is_none() && !options.terminal {
         ui::run(controls, options.fixed_load.is_some())?;
+        return Ok(());
+    }
+
+    let _stream = audio::play(controls)?;
+    match options.duration {
+        Some(duration) => std::thread::sleep(duration),
+        None => loop {
+            std::thread::park();
+        },
     }
     Ok(())
 }
