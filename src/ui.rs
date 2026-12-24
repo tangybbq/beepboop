@@ -1,6 +1,7 @@
 //! The window: a row of lamps showing the load, and controls for the sound.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use cpal::Stream;
 use eframe::Storage;
@@ -104,6 +105,7 @@ pub fn run(controls: Arc<Controls>, simulated: bool) -> eframe::Result {
             let settings = cc.storage.map(Settings::load).unwrap_or_default();
             // Apply these before playing, so that a muted start is silent.
             settings.apply(&controls);
+            redraw_on_change(cc.egui_ctx.clone(), controls.clone());
             let audio = audio::play(controls.clone()).map_err(|err| err.to_string());
             Ok(Box::new(Window {
                 controls,
@@ -113,6 +115,28 @@ pub fn run(controls: Arc<Controls>, simulated: bool) -> eframe::Result {
             }))
         }),
     )
+}
+
+/// Redraw the window when the load that it shows changes. Drawing any more than
+/// that would add to the load for nothing.
+fn redraw_on_change(ctx: egui::Context, controls: Arc<Controls>) {
+    std::thread::spawn(move || {
+        let mut shown = percent(controls.load.get());
+        loop {
+            std::thread::sleep(LoadMeter::INTERVAL);
+            let now = percent(controls.load.get());
+            if now != shown {
+                shown = now;
+                // A plain request_repaint would draw twice.
+                ctx.request_repaint_after(Duration::from_millis(1));
+            }
+        }
+    });
+}
+
+/// The load as shown, in whole percent.
+fn percent(load: f32) -> u8 {
+    (load * 100.0).round() as u8
 }
 
 /// The icon for the window and the taskbar.
@@ -159,9 +183,6 @@ fn is_in_app_bundle(path: &std::path::Path) -> bool {
 impl eframe::App for Window {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         egui::CentralPanel::default().show(ui, |ui| self.contents(ui));
-        // Redraw only as often as the load changes. Drawing constantly would
-        // itself add to the load.
-        ui.ctx().request_repaint_after(LoadMeter::INTERVAL);
     }
 
     fn save(&mut self, storage: &mut dyn Storage) {
@@ -171,12 +192,14 @@ impl eframe::App for Window {
 
 impl Window {
     fn contents(&mut self, ui: &mut egui::Ui) {
-        let load = self.controls.load.get();
+        // Show only whole percents, so that every visible change is redrawn.
+        let percent = percent(self.controls.load.get());
+        let load = f32::from(percent) / 100.0;
         let settings = &mut self.settings;
 
         ui.add_space(4.0);
         ui.horizontal(|ui| {
-            ui.heading(format!("CPU {:.0}%", load * 100.0));
+            ui.heading(format!("CPU {percent}%"));
             if self.simulated {
                 ui.weak("simulated");
             }

@@ -66,7 +66,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $app = Start-Process target/release/beepboop.exe -ArgumentList '--load', '62' -PassThru -RedirectStandardError stderr.txt
+          $app = Start-Process target/release/beepboop.exe -PassThru -RedirectStandardError stderr.txt
           Start-Sleep -Seconds 5
           $app.Refresh()
           $before = $app.TotalProcessorTime.TotalSeconds
