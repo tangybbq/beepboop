@@ -24,12 +24,15 @@ const FAST_LOAD: f32 = 0.5;
 /// How long each tone sounds, in seconds. The rest of the beat is silent.
 const TONE_SECS: f32 = 0.080;
 
+/// Load, from 0 to 1, at or below which there is only silence. This is above
+/// zero because a desktop with nothing much to do still uses some CPU.
+const QUIET_LOAD: f32 = 0.12;
+
 /// Load, from 0 to 1, at which `REST_CHANCE` applies. At or above this, two
 /// beats in a row are never silent.
 const NORMAL_LOAD: f32 = 0.20;
 
-/// Chance that a beat is silent with no load, normal load and full load.
-const IDLE_REST_CHANCE: f32 = 0.6;
+/// Chance that a beat is silent at normal load and at full load.
 const REST_CHANCE: f32 = 0.125;
 const BUSY_REST_CHANCE: f32 = 0.02;
 
@@ -64,7 +67,8 @@ pub struct Synth {
 impl Synth {
     pub fn new(sample_rate: u32, rng: fastrand::Rng) -> Self {
         let sample_rate = sample_rate as f32;
-        let mut synth = Synth {
+        // The first beat is chosen on the first sample, once the load is set.
+        Synth {
             rng,
             sample_rate,
             load: NORMAL_LOAD,
@@ -74,9 +78,7 @@ impl Synth {
             pos: 0,
             beat_len: 0,
             tone_len: (TONE_SECS * sample_rate) as u32,
-        };
-        synth.next_beat();
-        synth
+        }
     }
 
     /// Set how busy to sound, from 0 to 1. Takes effect on the next beat.
@@ -123,7 +125,8 @@ impl Synth {
 
 fn rest_chance(load: f32) -> f32 {
     if load < NORMAL_LOAD {
-        lerp(IDLE_REST_CHANCE, REST_CHANCE, load / NORMAL_LOAD)
+        let above = (load - QUIET_LOAD).max(0.0) / (NORMAL_LOAD - QUIET_LOAD);
+        lerp(1.0, REST_CHANCE, above)
     } else {
         let above = (load - NORMAL_LOAD) / (1.0 - NORMAL_LOAD);
         lerp(REST_CHANCE, BUSY_REST_CHANCE, above)
@@ -146,7 +149,9 @@ mod tests {
     const RATE: u32 = 48_000;
 
     fn synth() -> Synth {
-        Synth::new(RATE, fastrand::Rng::with_seed(1))
+        let mut synth = Synth::new(RATE, fastrand::Rng::with_seed(1));
+        synth.next_beat();
+        synth
     }
 
     #[test]
@@ -228,9 +233,18 @@ mod tests {
             }
             tones
         };
-        let counts = [0.0, 0.2, 0.5, 1.0].map(tones_at);
+        let counts = [QUIET_LOAD, 0.16, 0.2, 0.5, 1.0].map(tones_at);
         assert!(counts.is_sorted_by(|a, b| a < b), "{counts:?}");
-        assert!((160..=240).contains(&counts[0]), "{counts:?}");
-        assert!((590..=632).contains(&counts[3]), "{counts:?}");
+        assert_eq!(counts[0], 0);
+        assert!((590..=632).contains(&counts[4]), "{counts:?}");
+    }
+
+    #[test]
+    fn quiet_machine_is_silent_from_the_first_sample() {
+        for load in [0.0, QUIET_LOAD] {
+            let mut synth = Synth::new(RATE, fastrand::Rng::with_seed(1));
+            synth.set_load(load);
+            assert!((0..RATE * 10).all(|_| synth.next_sample() == 0.0));
+        }
     }
 }
