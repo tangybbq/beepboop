@@ -18,6 +18,9 @@ const BEAT_SECS: f32 = 0.120;
 /// How long each tone sounds, in seconds. The rest of the beat is silent.
 const TONE_SECS: f32 = 0.100;
 
+/// Chance that a beat is silent, unless the one before it was.
+const REST_CHANCE: f32 = 0.125;
+
 /// Fade at each end of a tone, in seconds. Without it, tones click.
 const FADE_SECS: f32 = 0.004;
 
@@ -30,6 +33,8 @@ const LEVEL: f32 = 0.2;
 pub struct Synth {
     rng: fastrand::Rng,
     sample_rate: f32,
+    /// Whether the current beat is silent.
+    rest: bool,
     /// Starting pitch of the current tone, in Hz.
     hz: f32,
     /// Position within the wave's cycle, from 0 to 1.
@@ -48,17 +53,20 @@ impl Synth {
         let mut synth = Synth {
             rng,
             sample_rate,
+            rest: false,
             hz: 0.0,
             phase: 0.0,
             pos: 0,
             beat_len: (BEAT_SECS * sample_rate) as u32,
             tone_len: (TONE_SECS * sample_rate) as u32,
         };
-        synth.next_tone();
+        synth.next_beat();
         synth
     }
 
-    fn next_tone(&mut self) {
+    fn next_beat(&mut self) {
+        self.rest = !self.rest && self.rng.f32() < REST_CHANCE;
+
         // Pitch is heard logarithmically, so choose evenly in octaves.
         let (low, high) = (PITCH_HZ.start(), PITCH_HZ.end());
         self.hz = low * (high / low).powf(self.rng.f32());
@@ -69,11 +77,11 @@ impl Synth {
     /// Produce the next mono sample.
     pub fn next_sample(&mut self) -> f32 {
         if self.pos >= self.beat_len {
-            self.next_tone();
+            self.next_beat();
         }
         let pos = self.pos;
         self.pos += 1;
-        if pos >= self.tone_len {
+        if self.rest || pos >= self.tone_len {
             return 0.0;
         }
 
@@ -105,7 +113,7 @@ mod tests {
     fn pitches_stay_in_range() {
         let mut synth = synth();
         for _ in 0..10_000 {
-            synth.next_tone();
+            synth.next_beat();
             assert!((299.9..=2350.1).contains(&synth.hz), "{} Hz", synth.hz);
         }
     }
@@ -114,11 +122,32 @@ mod tests {
     fn tones_keep_a_steady_beat() {
         let mut synth = synth();
         for _ in 0..100 {
+            // Skip rests, which have their own test.
+            while synth.rest {
+                synth.next_beat();
+            }
             let beat: Vec<f32> = (0..synth.beat_len).map(|_| synth.next_sample()).collect();
             let (tone, gap) = beat.split_at(synth.tone_len as usize);
             assert!(tone.iter().any(|s| s.abs() > LEVEL * 0.9));
             assert!(gap.iter().all(|&s| s == 0.0));
+            synth.next_beat();
         }
+    }
+
+    #[test]
+    fn rests_are_silent_occasional_and_never_adjacent() {
+        let mut synth = synth();
+        let (mut rests, mut last) = (0, false);
+        for _ in 0..1_000 {
+            let rest = synth.rest;
+            let silent = (0..synth.beat_len).all(|_| synth.next_sample() == 0.0);
+            assert_eq!(silent, rest);
+            assert!(!(rest && last));
+            rests += u32::from(rest);
+            last = rest;
+            synth.next_beat();
+        }
+        assert!((70..=150).contains(&rests), "{rests} rests");
     }
 
     #[test]
