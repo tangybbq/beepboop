@@ -17,6 +17,16 @@ sysinfo = { version = "0.40.5", default-features = false, features = ["system"] 
 [target.'cfg(not(windows))'.dependencies]
 eframe = { version = "0.38.1", default-features = false, features = ["glow"] }
 
+# Open the window under either kind of Linux desktop. Their libraries are loaded
+# when the program starts, so building needs only ALSA's.
+#
+# Play through PulseAudio where it runs, as PipeWire's stand-in for it does on
+# most desktops, and fall back to ALSA. Going through ALSA alone needs it to be
+# set up to pass the sound on, which not every system does.
+[target.'cfg(target_os = "linux")'.dependencies]
+cpal = { version = "0.18", features = ["pulseaudio"] }
+eframe = { version = "0.38.1", default-features = false, features = ["wayland", "x11"] }
+
 [target.'cfg(target_os = "macos")'.dependencies]
 winit = { version = "0.30", default-features = false }
 

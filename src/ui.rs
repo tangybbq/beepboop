@@ -81,11 +81,16 @@ struct Window {
 
 /// Show the window, and return once it is closed.
 pub fn run(controls: Arc<Controls>, simulated: bool) -> eframe::Result {
+    let viewport = egui::ViewportBuilder::default()
+        .with_inner_size([380.0, 190.0])
+        .with_resizable(false)
+        .with_icon(icon());
+    // Linux desktops match the window to beepboop.desktop by this. It also
+    // names the folder for the settings, so other systems keep the old name.
+    #[cfg(target_os = "linux")]
+    let viewport = viewport.with_app_id("beepboop");
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_inner_size([380.0, 190.0])
-            .with_resizable(false)
-            .with_icon(icon()),
+        viewport,
         #[cfg(windows)]
         wgpu_options: low_power(),
         #[cfg(target_os = "macos")]
@@ -140,14 +145,14 @@ fn percent(load: f32) -> u8 {
 }
 
 /// The icon for the window and the taskbar.
-#[cfg(windows)]
+#[cfg(not(target_os = "macos"))]
 fn icon() -> egui::IconData {
     eframe::icon_data::from_png_bytes(include_bytes!("../windows/icon.png"))
         .expect("the icon should be a good PNG")
 }
 
 /// An empty icon, which keeps the Mac app's own in place of egui's logo.
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
 fn icon() -> egui::IconData {
     egui::IconData::default()
 }

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Beep Boop
+Comment=1960s-style computer sounds that follow the CPU load
+Exec=beepboop
+Icon=beepboop
+Terminal=false
+Categories=AudioVideo;Audio;Amusement;
+StartupWMClass=beepboop

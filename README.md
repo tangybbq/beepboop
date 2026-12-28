@@ -7,8 +7,8 @@ working hard.
 
 ![The Beep Boop window, with a row of amber lamps showing the CPU load](docs/window.png)
 
-It runs on macOS and Windows. The Windows version is new and has had little
-testing.
+It runs on macOS, Windows and Linux. The Windows and Linux versions are new and
+have had little testing.
 
 ## Windows
 
@@ -34,6 +34,22 @@ The app is signed only for the machine that builds it.
 If your sound output also has inputs, as a combined device might, macOS may ask
 to let Beep Boop use the microphone. It never records anything, so you can
 refuse.
+
+## Linux
+
+You need a recent stable [Rust](https://rustup.rs/) and the ALSA development
+files: `libasound2-dev` on Debian and Ubuntu, `alsa-lib-devel` on Fedora,
+`alsa-lib` on Arch, and `media-libs/alsa-lib` on Gentoo. Then build and install
+it for yourself, with an entry in your desktop's app menu:
+
+```sh
+linux/install.sh
+```
+
+This puts it in `~/.local`. Give another directory to put it there instead.
+
+It works under both X11 and Wayland, and plays through PipeWire or PulseAudio,
+or straight through ALSA where neither is running.
 
 ## Running from source
 
